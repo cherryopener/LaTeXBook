@@ -74,7 +74,8 @@ for (const paper of ["a4", "a4-bleed"]) {
   const wt = where(T), ws = where(S);
   const diff = Object.keys(wt).filter((id) => wt[id] !== ws[id] && id !== INTENDED_OVERFLOW);
   check(Object.keys(wt).length >= 7 && diff.length === 0, `${paper}: 문항 ${Object.keys(wt).length}개의 쪽이 두 판에서 같음(의도된 넘침 문항 제외) ${diff.join(",")}`);
-  const cut = wt[INTENDED_OVERFLOW] ?? Infinity;
+  // 넘치는 문항은 나뉘지 않고 통째로 다음 단·쪽으로 갈 수 있으므로(한 쪽 2문항 break-inside: avoid, 2026-12-12) 두 판 중 앞선 쪽까지만 본다
+  const cut = Math.min(wt[INTENDED_OVERFLOW] ?? Infinity, ws[INTENDED_OVERFLOW] ?? Infinity);
   const firstLine = (R) => Object.fromEntries(R.pageInfo.filter((p) => p.no <= cut).map((p) => [p.no, Math.min(...p.lines)]));
   const ft = firstLine(T), fsx = firstLine(S);
   const lineDiff = Object.keys(ft).filter((k) => ft[k] !== fsx[k]);
@@ -154,6 +155,50 @@ check(!wcodes("book-student-a4").includes("source-overflow"), "학생용에는 s
 check(!wcodes("book-teacher-a4").includes("toc-overflow"), "견본 책: toc-overflow 경고 없음");
 // 정답과 해설(2026-12-12): 해설 하나는 한 단 안에(번호만 앞 단에 남거나 다음 쪽으로 이어지지 않음)
 for (const n of ["book-teacher-a4", "book-student-a4"]) check(!wcodes(n).includes("answer-split"), `${n}: 해설이 두 단에 걸치지 않음(answer-split 없음)`);
+
+// 한 쪽 2문항(2026-12-12): Safari·Firefox(Zen)는 break-before: column 을 무시한다. 그 흉내(단 나눔 지시를 모두 끔)로 조판해도
+// 짧은 문항 둘이 한 단에 함께 쌓이지 않고 문항마다 한 단을 차지해야 한다.
+{
+  const short = (n) => `::::problem\n짧은 문제 ${n}\n\n:::choices\n가\n나\n:::\n::::\n`;
+  // ::columnbreak 가 든 문항: 혼자 한 쪽, 앞부분은 왼쪽 단·뒷부분(소문항 (2))은 오른쪽 단, 다음 문항은 새 쪽
+  const split = (n) => `::::problem\n나뉘는 문제 ${n}\n\n(1) 앞 소문항\n\n::columnbreak\n\n(2) 뒤 소문항\n::::\n`;
+  const b = { id: "p2", config: { title: "p2" }, print: { ...book.print },
+    parts: [{ dir: "p1", palette: "teal", config: { title: "부" }, chapters: [{ path: "p1/1.md", source: `---\ntitle: 문제\n---\n\n::problems{per=4}\n\n${short(1)}\n${short(2)}\n\n::page{per=2}\n\n${short(3)}\n${short(4)}\n${short(5)}\n${split(6)}\n${short(7)}\n` }] }] };
+  const r = renderBook(b, { edition: "student" });
+  const doc = buildDocument(r.html, { paper: "a4", edition: "student", theme: b.print.theme, print: { ...b.print, paper: "a4" }, title: "p2", baseUrl: `http://localhost:${PORT}/` })
+    .replace("</head>", "<style>.problem,.columnbreak,.problem-list[data-per] article.problem{break-before:auto!important}</style></head>");
+  fs.writeFileSync(path.join(OUT, "per2-nocolbreak.html"), doc);
+  const page = await t.page(`/tests/pages/integration.html?doc=/out/integration/per2-nocolbreak.html`);
+  await page.waitForFunction(() => window.__result, null, { timeout: 180000 });
+  const res = await page.evaluate(() => {
+    const out = [];
+    document.querySelectorAll("[data-vivliostyle-page-container]").forEach((pg, i) => {
+      const old = pg.style.display; pg.style.display = "block";
+      const cols = new Map();
+      for (const el of pg.querySelectorAll('.problem-list[data-per="2"] article.problem')) {
+        const rects = [...el.getClientRects()].filter((q) => q.height > 1);
+        const x = Math.round(rects[0]?.left ?? -1);
+        cols.set(x, (cols.get(x) ?? 0) + 1);
+        out.push({ page: i + 1, id: el.id, pieces: rects.length });
+      }
+      out.push({ page: i + 1, crowded: [...cols.values()].some((c) => c > 1) });
+      for (const el of pg.querySelectorAll("article.problem.split")) {
+        const [a, b] = [...el.querySelectorAll(":scope > .split-col")].map((c) => c.getBoundingClientRect());
+        out.push({ page: i + 1, splitId: el.id, sideBySide: !!(a && b && b.left - a.right > 10 && Math.abs(a.top - b.top) < 2), alone: pg.querySelectorAll("article.problem").length === 1 });
+      }
+      pg.style.display = old;
+    });
+    return { out, error: window.__result.error };
+  });
+  await page.close();
+  const probs = res.out.filter((o) => o.id);
+  const splits = res.out.filter((o) => o.splitId);
+  check(!res.error && probs.length === 5 && probs.every((o) => o.pieces === 1) && !res.out.some((o) => o.crowded),
+    `한 쪽 2문항: 단 나눔 지시 없이도(Zen 흉내) 문항마다 한 단, 나뉘지 않음 ${JSON.stringify(probs)} ${res.error ?? ""}`);
+  const p7 = probs.find((o) => o.id.endsWith("-007"));
+  check(splits.length === 1 && splits[0].sideBySide && splits[0].alone && p7 && p7.page === splits[0].page + 1,
+    `::columnbreak 문항: 단 나눔 지시 없이도 두 칸이 나란히, 혼자 한 쪽, 다음 문항은 다음 쪽 ${JSON.stringify(splits)} 7번 ${p7?.page}`);
+}
 
 // 그림 속 clip-path·gradient 참조(2026-11-24): Vivliostyle이 url(#이름)을 url(#viv-id-…)로 바꿔 잘라 내기가 무시되던 것.
 // 조판 뒤 참조가 쪽 안의 실제 요소를 가리키고, 잘린 원이 칸 밖으로 나가지 않아야 한다.

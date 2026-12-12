@@ -563,5 +563,22 @@ console.log("exportPhysiklar");
   ok(/html \.chapter\[data-start="any"\] \{ break-before: page; \}/.test(css) && css.indexOf('html .chapter[data-start="any"]') > css.indexOf('[data-chapter-start="any"] .chapter'), "테마: 예외 규칙이 책 규칙 뒤, 더 높은 우선순위");
 }
 
+// ::columnbreak 문항(한 쪽 2문항, 2026-12-12): 혼자 한 쪽(split-list), 왼쪽 칸 = 번호·앞부분, 오른쪽 칸 = 뒷부분
+{
+  const P = (t) => `::::problem\n${t}\n::::\n`;
+  const src = `---\ntitle: 연습\n---\n\n::problems{per=2}\n\n${P("가")}\n::::problem\n나 (1)\n\n::columnbreak\n\n(2) 뒤\n::::\n\n${P("다")}\n`;
+  const h = renderChapter(src, { ...base, edition: "student", partNo: 1, chapterNo: 1 }).html;
+  const lists = all(h, /<div class="(problem-list[^"]*)" data-per="2">/g);
+  eq(lists, ["problem-list", "problem-list new-page split-list", "problem-list new-page"], "나뉘는 문항은 앞뒤로 새 쪽, 혼자 split-list");
+  ok(/<article class="problem split"[^>]*>\s*<div class="split-col"><div class="problem-head">[\s\S]*?나 \(1\)[\s\S]*?<\/div><\/div>\s*<div class="split-col"[^>]*><div class="problem-body">[\s\S]*?\(2\) 뒤/.test(h), "왼쪽 칸 번호·앞부분, 오른쪽 칸 뒷부분");
+  ok(!/class="columnbreak"/.test(h.split("split-list")[1].split("new-page")[0]), "나뉘는 문항 안에 단 나눔 지시가 남지 않음");
+  // 한 쪽 4문항의 ::columnbreak 는 그대로
+  const h4 = renderChapter(src.replace("per=2", "per=4"), { ...base, edition: "student", partNo: 1, chapterNo: 1 }).html;
+  ok(!h4.includes("split") && h4.includes('class="columnbreak"'), "한 쪽 4문항에서는 예전대로");
+  // 첫 문항이 나뉘면 장 머리 쪽에서 시작(새 쪽 아님)
+  const h1 = renderChapter(`---\ntitle: 연습\n---\n\n::problems{per=2}\n\n::::problem\n첫 (1)\n\n::columnbreak\n\n(2)\n::::\n\n${P("둘")}\n`, { ...base, edition: "student", partNo: 1, chapterNo: 1 }).html;
+  eq(all(h1, /<div class="(problem-list[^"]*)" data-per="2">/g), ["problem-list split-list", "problem-list new-page"], "첫 문항이 나뉘면 장 머리 쪽");
+}
+
 console.log(`\nrender 시험: ${pass}개 통과, ${fail}개 실패 (결과: out/render/)`);
 process.exit(fail ? 1 : 0);
