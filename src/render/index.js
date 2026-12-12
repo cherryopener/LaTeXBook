@@ -166,7 +166,7 @@ function bookFront(book, print, toc, resolveAsset = (s) => s, coverMode = false)
   const covers = toc.filter((t) => t.cover).length;
   const many = coverMode && covers >= 5;
   const breakAt = many ? columnBreakCover(toc) : -1;
-  const items = toc.map((t, i) => t.answers
+  const lines = toc.map((t, i) => t.answers
     ? item("toc-part toc-answers", `part-${ANSWERS_NO}`, t.no, t.title, t.palette)
     : t.cover
     ? item(i === breakAt ? "toc-cover toc-colbreak" : "toc-cover", `cover-${t.cover}`, `${t.label} ${t.no}`, t.title, t.palette)
@@ -174,11 +174,28 @@ function bookFront(book, print, toc, resolveAsset = (s) => s, coverMode = false)
       ? item("toc-section", t.section, t.no ?? "", t.title, t.palette)
     : t.chapter
       ? item("toc-chapter", `ch-${t.part}-${t.chapter}`, `${t.seq ?? t.chapter}`, t.title, t.palette)
-      : item("toc-part", `part-${t.part}`, String(t.part).padStart(2, "0"), t.title, t.palette)).join("");
+      : item("toc-part", `part-${t.part}`, String(t.part).padStart(2, "0"), t.title, t.palette));
+  // 큰 표지 모드: 단마다 <ol>을 따로 만들어 나란히 놓는다(2026-12-12). 예전에는 한 <ol>에 columns를 주고
+  // break-before: column 으로 단을 나눴는데, Safari·Firefox(Zen)는 이 지시를 무시하고 높이만 맞춰 나눠
+  // "PART II" 줄이 왼쪽 단 맨 아래로 가는 일이 있었다(브릿지 물리, A부 줄이 붙어 줄 수가 22:21이 될 때).
+  // 넷 이하: Part마다 한 단. 다섯 이상(toc-many): breakAt 한 곳에서만 나눠 두 단
+  // (첫 큰 표지 앞에 다른 줄이 있으면 그 줄들은 첫 단에 함께 둔다 — 예전 .toc-cover ~ .toc-cover 와 같음)
+  const cols = [];
+  let seenCover = false;
+  lines.forEach((html, i) => {
+    const t = toc[i];
+    const split = coverMode && t.cover && seenCover && (many ? i === breakAt : true);
+    if (t.cover) seenCover = true;
+    if (!cols.length || split) cols.push([]);
+    cols[cols.length - 1].push(html);
+  });
+  const list = cols.length > 1
+    ? `<div class="toc-cols">${cols.map((c) => `<ol class="toc-col">${c.join("")}</ol>`).join("")}</div>`
+    : `<ol>${lines.join("")}</ol>`;
   const deep = toc.some((t) => t.section);
   return `<section class="book-front${coverMode ? " has-covers" : ""}${many ? " toc-many" : ""}${deep ? " toc-deep" : ""}"${coverMode ? ` data-covers="${covers}"` : ""} data-palette="${esc(print.palette ?? "teal")}">\n` +
     `${art}\n` +
-    `<nav class="book-toc"><h2>CONTENTS</h2><ol>${items}</ol></nav>\n</section>`;
+    `<nav class="book-toc"><h2>CONTENTS</h2>${list}</nav>\n</section>`;
 }
 
 /** 큰 표지가 많은 책 첫 쪽 목차: 둘째 단을 시작할 큰 표지 줄의 toc 위치. 줄 높이를 대략 셈(큰 표지 줄이 가장 높음) */

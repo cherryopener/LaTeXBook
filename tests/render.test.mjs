@@ -265,6 +265,9 @@ console.log("큰 표지(Part) 모드");
   eq(all(h, /<li class="toc-(?:cover|part|chapter)"[^>]*><a href="#([^"]+)"/g), ["cover-1", "part-1", "ch-1-1", "part-2", "ch-2-1", "cover-2", "part-3", "ch-3-1"], "책 목차: 큰 표지·부·장");
   ok(h.includes('<section class="book-front has-covers"') && h.includes('<span class="toc-no">PART II</span><span class="toc-title">Electromagnetics</span>'), "책 목차 큰 표지 줄");
   ok(!h.includes("toc-many") && !h.includes("toc-colbreak"), "큰 표지 넷 이하: Part마다 한 단(toc-many 없음)");
+  // 단 나눔을 break-before: column 에 맡기지 않는다(Safari·Zen 미지원, 2026-12-12): Part마다 <ol class="toc-col"> 하나
+  const colsOf = (html) => all(html, /<ol class="toc-col">(.*?)<\/ol>/g).map((c) => all(c, /<a href="#([^"]+)"/g));
+  eq(colsOf(h), [["cover-1", "part-1", "ch-1-1", "part-2", "ch-2-1"], ["cover-2", "part-3", "ch-3-1"]], "큰 표지 둘: 단마다 따로 <ol>");
   // 큰 표지 다섯 이상(2026-11-14): 두 단에 차례로, 줄 수가 비슷해지는 큰 표지 한 곳에서만 단 나눔
   const many = (n, chOf = () => 1) => ({ id: "m", config: { title: "책" }, print, parts: Array.from({ length: n }, (_, i) => ({ ...mk(`부${i + 1}`, "red", { title: `P${i + 1}` }),
     chapters: Array.from({ length: chOf(i) }, (_, j) => ({ path: `p${i}/${j}.md`, source: `---\ntitle: 장${i + 1}-${j + 1}\n---\n글\n` })) })) });
@@ -272,6 +275,7 @@ console.log("큰 표지(Part) 모드");
   const h8 = renderBook(many(8), { ...base, edition: "student" }).html;
   ok(h8.includes('<section class="book-front has-covers toc-many" data-covers="8"'), "큰 표지 여덟: toc-many");
   eq(brk(many(8)), ["cover-5"], "큰 표지 여덟(장 같음): 다섯째 Part에서 둘째 단");
+  eq(colsOf(h8).map((c) => c[0]), ["cover-1", "cover-5"], "큰 표지 여덟: 두 단, 둘째 단은 다섯째 Part부터");
   eq(brk(many(5)), ["cover-4"], "큰 표지 다섯: 왼쪽 단에 셋(두 단 높이가 같으면 왼쪽을 길게)");
   eq(brk(many(6, (i) => (i === 0 ? 8 : 1))), ["cover-3"], "첫 Part의 장이 많으면 단 나눔이 앞으로(셋째 Part)");
   const p3 = renderBook(cb, { ...base, edition: "student", range: { part: 3 } });
