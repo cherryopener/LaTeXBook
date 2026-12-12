@@ -234,6 +234,28 @@ function collectWarnings(pageEls) {
       warnings.push({ code: "source-overflow", message: `${no}번 문항의 정답(:::source)이 단을 넘칩니다(${e.page}쪽). 교사용과 학생용의 쪽 번호가 어긋납니다.`, line: e.line });
     }
   }
+  // 정답과 해설(2026-12-12): 해설 하나(번호 + 글)가 두 단·두 쪽에 걸치면 경고. 테마가 break-inside: avoid 로 한 단에 모으므로,
+  // 여기 걸리는 것은 해설 하나가 한 단 높이보다 길어 어쩔 수 없이 나뉜 경우다. 번호만 앞 단에 남은 경우도 조각 둘로 잡힌다.
+  const ans = new Map(); // id → {count, page, line, no}
+  pageEls.forEach((pg, i) => {
+    const list = pg.querySelectorAll(".answer-list .answer");
+    if (!list.length) return;
+    const old = pg.style.display;
+    pg.style.display = "block";
+    for (const el of list) {
+      const id = el.id || el.getAttribute("data-line");
+      if (!id) continue;
+      const e = ans.get(id) ?? { count: 0, page: i + 1, line: Number(el.getAttribute("data-line")) || undefined, no: el.querySelector(".answer-no")?.textContent ?? "" };
+      // 번호(float)와 글을 따로 재서, 둘이 다른 단·쪽에 있으면 조각 둘로 센다
+      const rects = [...el.getClientRects()].filter((r) => r.height > 0.5);
+      e.count += Math.max(1, rects.length);
+      ans.set(id, e);
+    }
+    pg.style.display = old;
+  });
+  for (const e of ans.values()) {
+    if (e.count > 1) warnings.push({ code: "answer-split", message: `${e.no}번 해설이 한 단에 다 들어가지 않아 다음 단(또는 쪽)으로 이어집니다(${e.page}쪽). 해설이 한 단보다 깁니다.`, line: e.line });
+  }
   return warnings;
 }
 
