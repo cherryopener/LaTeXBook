@@ -160,8 +160,10 @@ for (const n of ["book-teacher-a4", "book-student-a4"]) check(!wcodes(n).include
 // 짧은 문항 둘이 한 단에 함께 쌓이지 않고 문항마다 한 단을 차지해야 한다.
 {
   const short = (n) => `::::problem\n짧은 문제 ${n}\n\n:::choices\n가\n나\n:::\n::::\n`;
+  // ::columnbreak 가 든 문항: 혼자 한 쪽, 앞부분은 왼쪽 단·뒷부분(소문항 (2))은 오른쪽 단, 다음 문항은 새 쪽
+  const split = (n) => `::::problem\n나뉘는 문제 ${n}\n\n(1) 앞 소문항\n\n::columnbreak\n\n(2) 뒤 소문항\n::::\n`;
   const b = { id: "p2", config: { title: "p2" }, print: { ...book.print },
-    parts: [{ dir: "p1", palette: "teal", config: { title: "부" }, chapters: [{ path: "p1/1.md", source: `---\ntitle: 문제\n---\n\n::problems{per=4}\n\n${short(1)}\n${short(2)}\n\n::page{per=2}\n\n${short(3)}\n${short(4)}\n${short(5)}\n` }] }] };
+    parts: [{ dir: "p1", palette: "teal", config: { title: "부" }, chapters: [{ path: "p1/1.md", source: `---\ntitle: 문제\n---\n\n::problems{per=4}\n\n${short(1)}\n${short(2)}\n\n::page{per=2}\n\n${short(3)}\n${short(4)}\n${short(5)}\n${split(6)}\n${short(7)}\n` }] }] };
   const r = renderBook(b, { edition: "student" });
   const doc = buildDocument(r.html, { paper: "a4", edition: "student", theme: b.print.theme, print: { ...b.print, paper: "a4" }, title: "p2", baseUrl: `http://localhost:${PORT}/` })
     .replace("</head>", "<style>.problem,.columnbreak,.problem-list[data-per] article.problem{break-before:auto!important}</style></head>");
@@ -180,14 +182,22 @@ for (const n of ["book-teacher-a4", "book-student-a4"]) check(!wcodes(n).include
         out.push({ page: i + 1, id: el.id, pieces: rects.length });
       }
       out.push({ page: i + 1, crowded: [...cols.values()].some((c) => c > 1) });
+      for (const el of pg.querySelectorAll("article.problem.split")) {
+        const [a, b] = [...el.querySelectorAll(":scope > .split-col")].map((c) => c.getBoundingClientRect());
+        out.push({ page: i + 1, splitId: el.id, sideBySide: !!(a && b && b.left - a.right > 10 && Math.abs(a.top - b.top) < 2), alone: pg.querySelectorAll("article.problem").length === 1 });
+      }
       pg.style.display = old;
     });
     return { out, error: window.__result.error };
   });
   await page.close();
   const probs = res.out.filter((o) => o.id);
-  check(!res.error && probs.length === 3 && probs.every((o) => o.pieces === 1) && !res.out.some((o) => o.crowded),
+  const splits = res.out.filter((o) => o.splitId);
+  check(!res.error && probs.length === 5 && probs.every((o) => o.pieces === 1) && !res.out.some((o) => o.crowded),
     `한 쪽 2문항: 단 나눔 지시 없이도(Zen 흉내) 문항마다 한 단, 나뉘지 않음 ${JSON.stringify(probs)} ${res.error ?? ""}`);
+  const p7 = probs.find((o) => o.id.endsWith("-007"));
+  check(splits.length === 1 && splits[0].sideBySide && splits[0].alone && p7 && p7.page === splits[0].page + 1,
+    `::columnbreak 문항: 단 나눔 지시 없이도 두 칸이 나란히, 혼자 한 쪽, 다음 문항은 다음 쪽 ${JSON.stringify(splits)} 7번 ${p7?.page}`);
 }
 
 // 그림 속 clip-path·gradient 참조(2026-11-24): Vivliostyle이 url(#이름)을 url(#viv-id-…)로 바꿔 잘라 내기가 무시되던 것.

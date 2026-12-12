@@ -258,13 +258,26 @@ export function renderChapterImpl(source, ctx = {}) {
       if (tags.length) head.push(el("div", { className: ["problem-tags"], ...dl(g) }, tags.map((x) => el("span", { className: ["tag"] }, [{ type: "text", value: "#" + x }]))));
     }
     if (teacher) for (const s of kids.filter(isSrc)) head.push(el("div", { className: ["source"], ...dl(s) }, txAll(unlabeled(s), inner)));
-    const out = [el("div", { className: ["problem-head"] }, head), el("div", { className: ["problem-body"] }, txAll(kids.filter((c) => !isSol(c) && !isSrc(c) && !isTag(c)), inner))];
+    const bodyKids = kids.filter((c) => !isSol(c) && !isSrc(c) && !isTag(c));
+    let out;
+    const cut = n._split ? bodyKids.findIndex((c) => c.type === "leafDirective" && c.name === "columnbreak") : -1;
+    if (cut >= 0) {
+      // 한 쪽 2문항에서 ::columnbreak 가 있는 문항(2026-12-12): 이 문항 혼자 한 쪽, 왼쪽 단에 번호와 앞부분, 오른쪽 단에 뒷부분.
+      // 단 나눔 지시(break-before: column)는 Safari·Firefox(Zen)가 무시하므로, 두 단을 처음부터 나란히 놓인 두 칸으로 만든다
+      const cb = bodyKids[cut];
+      out = [
+        el("div", { className: ["split-col"] }, [el("div", { className: ["problem-head"] }, head), el("div", { className: ["problem-body"] }, txAll(bodyKids.slice(0, cut), inner))]),
+        el("div", { className: ["split-col"], ...dl(cb) }, [el("div", { className: ["problem-body"] }, txAll(bodyKids.slice(cut + 1), inner))]),
+      ];
+    } else {
+      out = [el("div", { className: ["problem-head"] }, head), el("div", { className: ["problem-body"] }, txAll(bodyKids, inner))];
+    }
     const sols = kids.filter(isSol);
     if (sols.length) {
       const body = sols.map((s) => mdastToHtml(txAll(unlabeled(s), { ...inner, inAnswer: true }))).join("\n");
       meta.solutions.push({ number: n._no ?? "", id: n._id, html: body, line: lineOf(sols[0]) });
     }
-    const props = { className: ["problem"], ...dl(n) };
+    const props = { className: cut >= 0 ? ["problem", "split"] : ["problem"], ...dl(n) };
     if (n._id) props.id = n._id;
     return el("article", props, out);
   }
@@ -509,8 +522,19 @@ export function renderChapterImpl(source, ctx = {}) {
     // 문제 구간의 ::pagebreak(쪽 나눔)도 ::page처럼 새 쪽에서 문항 세기를 다시 시작한다(안 그러면 다음 문항이 "새 단" 규칙에 밀려 왼쪽 단이 빔). 한 쪽 문항 수는 그대로
     const isPageBreak = (n) => n.type === "leafDirective" && n.name === "pagebreak";
     const groups = [{ per: ok(problemsFirst) ? problemsFirst : per, limit: ok(problemsFirst) ? problemsFirst : Infinity, nodes: [], count: 0 }];
+    // 한 쪽 2문항에서 ::columnbreak 가 든 문항은 혼자 한 쪽(두 칸)을 쓴다: 앞 문항이 있으면 새 쪽에서 시작하고, 다음 문항도 새 쪽에서
+    const hasColBreak = (n) => (n.children ?? []).some((c) => c.type === "leafDirective" && c.name === "columnbreak");
     for (const n of problems) {
       let g = groups[groups.length - 1];
+      if (isProblem(n) && g.per === 2 && hasColBreak(n)) {
+        n._split = true;
+        if (g.count > 0) { g = { per: 2, limit: Infinity, nodes: [], count: 0 }; groups.push(g); }
+        g.split = true;
+        g.nodes.push(n);
+        g.count++;
+        groups.push({ per: g.limit === Infinity ? 2 : per, limit: Infinity, nodes: [], count: 0 });
+        continue;
+      }
       if (isPage(n)) {
         const p = Number(n.attributes?.per);
         groups.push({ per: ok(p) ? p : per, limit: Infinity, nodes: [], count: 0 });
@@ -526,7 +550,7 @@ export function renderChapterImpl(source, ctx = {}) {
       if (isProblem(n)) g.count++;
     }
     const lists = groups.filter((g) => g.nodes.length).map((g, i) =>
-      `<div class="problem-list${i ? " new-page" : ""}" data-per="${g.per}">\n${mdastToHtml(txAll(g.nodes, { section: "problems" }))}\n</div>`).join("\n");
+      `<div class="problem-list${i ? " new-page" : ""}${g.split ? " split-list" : ""}" data-per="${g.per}">\n${mdastToHtml(txAll(g.nodes, { section: "problems" }))}\n</div>`).join("\n");
     out += `<section class="problems">${head("problems")}\n${lists}\n</section>\n`;
   }
   out += `</section>`;
