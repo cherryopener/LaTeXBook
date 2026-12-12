@@ -152,6 +152,8 @@ check(!wcodes("book-student-a4").includes("source-overflow"), "학생용에는 s
   check(long.warn.includes("toc-overflow"), `한 쪽에 담을 수 없는 목차(${long.lis}줄): toc-overflow 경고`);
 }
 check(!wcodes("book-teacher-a4").includes("toc-overflow"), "견본 책: toc-overflow 경고 없음");
+// 정답과 해설(2026-12-12): 해설 하나는 한 단 안에(번호만 앞 단에 남거나 다음 쪽으로 이어지지 않음)
+for (const n of ["book-teacher-a4", "book-student-a4"]) check(!wcodes(n).includes("answer-split"), `${n}: 해설이 두 단에 걸치지 않음(answer-split 없음)`);
 
 // 그림 속 clip-path·gradient 참조(2026-11-24): Vivliostyle이 url(#이름)을 url(#viv-id-…)로 바꿔 잘라 내기가 무시되던 것.
 // 조판 뒤 참조가 쪽 안의 실제 요소를 가리키고, 잘린 원이 칸 밖으로 나가지 않아야 한다.
